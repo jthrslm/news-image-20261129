@@ -34,6 +34,13 @@ const height = bytes.readUInt32BE(20);
 if (width === 0 || height === 0 || width > MAX_SIDE || height > MAX_SIDE) {
   throw new Error(`image is ${width}x${height}, over the ${MAX_SIDE}x${MAX_SIDE} limit`);
 }
+// The gate reads a whole image: a PNG ends with the empty IEND chunk
+// (length 0, type "IEND", CRC AE 42 60 82). A truncated file that lost
+// its tail would pass the header checks above, so require the ending too.
+const IEND_TAIL = Buffer.from([0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82]);
+if (bytes.length < IEND_TAIL.length || !bytes.subarray(bytes.length - IEND_TAIL.length).equals(IEND_TAIL)) {
+  throw new Error("entry.png does not end with the PNG IEND chunk (truncated file?)");
+}
 
 const outDir = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
 mkdirSync(outDir, { recursive: true });
@@ -42,4 +49,9 @@ copyFileSync(source, target);
 chmodSync(target, 0o644);
 
 const written = statSync(target);
+// Two runs must write the same bytes: confirm the copy is byte-identical
+// to the source before reporting success.
+if (!readFileSync(target).equals(bytes)) {
+  throw new Error("written entry.png differs from the source bytes");
+}
 console.log(`entry.png: ${width}x${height}, ${written.size} bytes -> ${target}`);
